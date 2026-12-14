@@ -6,7 +6,7 @@ description: README.md
 license: MIT
 homepage: https://github.com/TanCan1998/EasyTier-Magisk
 support: https://github.com/TanCan1998/EasyTier-Magisk/issues
-tags: [network, vpn, easytier, magisk, kernelsu, webui]
+tags: [network, vpn, mesh, tunnel, webui, easytier]
 icon: assets/icon.png
 metamodule: false
 

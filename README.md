@@ -163,6 +163,12 @@ ip rule add pref 8999 to 10.173.243.0/24 lookup main
 └── .github/workflows/      # 打 tag 即发布不可变 Release
 ```
 
+## 跟进上游版本
+
+GitHub Actions 每天北京时间 09:23 检查 EasyTier 最新的稳定 Release，也可以在 Actions 中手动运行 `Check EasyTier upstream`。上游版本高于 `module/bin/easytier.version` 时，工作流会创建更新 Issue。同一版本已有 Issue 时会跳过，已关闭的 Issue 也计入。
+
+更新 `module/bin/` 中的两个核心二进制时，请同步更新 `module/bin/easytier.version` 和 README 的核心版本说明。
+
 ## 工作原理
 
 ```text

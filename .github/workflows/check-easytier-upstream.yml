@@ -1,0 +1,76 @@
+name: Check EasyTier upstream
+
+on:
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: check-easytier-upstream
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const upstream = { owner: 'EasyTier', repo: 'EasyTier' };
+            const { data: versionFile } = await github.rest.repos.getContent({
+              owner, repo, path: 'module/bin/easytier.version', ref: context.sha,
+            });
+            const installed = Buffer.from(versionFile.content, 'base64').toString('utf8').trim();
+            const { data: release } = await github.rest.repos.getLatestRelease(upstream);
+
+            function versionParts(version) {
+              const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
+              if (!match) throw new Error(`Expected a stable version in X.Y.Z format: ${version}`);
+              return match.slice(1).map(BigInt);
+            }
+
+            const current = versionParts(installed);
+            const latest = versionParts(release.tag_name);
+            const difference = latest.findIndex((part, i) => part !== current[i]);
+            if (difference === -1 || latest[difference] < current[difference]) {
+              core.info(`Bundled EasyTier ${installed} is up to date (upstream ${release.tag_name}).`);
+              return;
+            }
+
+            const version = latest.join('.');
+            const title = `更新 EasyTier 核心至 v${version}`;
+            const marker = `<!-- easytier-upstream-version:${version} -->`;
+            for await (const { data: issues } of github.paginate.iterator(github.rest.issues.listForRepo, {
+              owner, repo, state: 'all', per_page: 100,
+            })) {
+              const existing = issues.find(issue => !issue.pull_request &&
+                (issue.title === title || issue.body?.includes(marker)));
+              if (existing) {
+                core.info(`EasyTier v${version} already has issue #${existing.number} (${existing.state}).`);
+                return;
+              }
+            }
+
+            const androidAsset = release.assets.find(asset => /^easytier-magisk-.*\.zip$/i.test(asset.name));
+            const { data: issue } = await github.rest.issues.create({
+              owner, repo, title,
+              body: [
+                marker,
+                `模块当前内置 EasyTier ${installed}。上游已发布稳定版 [v${version}](${release.html_url})。`,
+                '',
+                androidAsset
+                  ? `上游 Android 模块包为 [${androidAsset.name}](${androidAsset.browser_download_url})。`
+                  : '本次 Release 未找到 Magisk ZIP，请先确认是否提供适用的 Android ARM64 二进制。',
+                '',
+                '- [ ] 核对上游变更和 Android ARM64 构建，更新 `easytier-core` 和 `easytier-cli`。',
+                '- [ ] 同步更新 `module/bin/easytier.version` 和 README 的核心版本说明。',
+                '- [ ] 验证 TUN、开机自启和网络切换，再发布模块新版。',
+              ].join('\n'),
+            });
+            core.info(`Created ${issue.html_url}`);

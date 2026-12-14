@@ -1,0 +1,36 @@
+# EasyTier 首次安装模板：请在 WebUI 填入网络名、密钥和共享节点后保存。
+hostname = "android-home"
+instance_name = "android-home"
+ipv4 = "10.173.243.2/24"
+dhcp = false
+listeners = []
+mapped_listeners = []
+exit_nodes = []
+proxy_network = []
+routes = []
+port_forward = []
+
+[network_identity]
+network_name = "home"
+network_secret = ""
+
+[[peer]]
+uri = "tcp://127.0.0.1:11010"
+
+[flags]
+dev_name = "et_home"
+enable_encryption = true
+enable_ipv6 = false
+no_tun = false
+use_smoltcp = false
+enable_exit_node = false
+accept_dns = false
+disable_upnp = true
+proxy_forward_by_system = false
+enable_udp_broadcast_relay = false
+
+[file_logger]
+level = "off"
+
+[console_logger]
+level = "off"

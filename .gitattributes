@@ -1,0 +1,36 @@
+# Linguist: keep the language bar honest.
+#
+# The module is mostly shell for the device and JavaScript for the Web UI.
+# The README declares shell first so the repository header does not show as
+# "HTML" just because webroot/index.html is tracked.
+
+* text=auto eol=lf
+
+# Shell: run with /system/bin/sh (mksh); should never be CRLF.
+*.sh text eol=lf linguist-language=Shell
+config.toml.sample text eol=lf linguist-language=TOML
+module.prop text eol=lf linguist-language=INI
+
+# Web UI
+*.html text eol=lf linguist-detectable=true
+*.css  text eol=lf
+*.js   text eol=lf
+*.svg  text eol=lf linguist-detectable=false
+
+# Documents / metadata
+*.md   text eol=lf linguist-documentation=true
+*.yaml text eol=lf linguist-detectable=true
+*.yml  text eol=lf linguist-detectable=true
+module.yaml text eol=lf linguist-language=YAML
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# Binary assets: never diff, never count as code.
+*.png binary
+*.webp binary
+*.jpg binary
+module/bin/easytier-core binary
+module/bin/easytier-cli binary
+
+# Vendored upstream binaries are not part of this project's language stats.
+module/bin/* linguist-vendored

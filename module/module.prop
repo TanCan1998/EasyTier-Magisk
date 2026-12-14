@@ -1,0 +1,8 @@
+id=easytier_minis
+name=EasyTier
+version=v1.0.3
+versionCode=4
+author=TanCan1998
+description=官方 EasyTier 核心：独立 TUN 组网、开机自启、WiFi/移动数据自动跟随，不占用 Android VPN。配置见 WebUI。
+webuiIcon=webroot/icon.svg
+banner=webroot/banner.png

@@ -1,0 +1,35 @@
+# --- Module runtime / build artefacts -------------------------------------
+# The release ZIP is produced by CI (KernelSU-Modules/tools module-release).
+*.zip
+*.sha256
+*.sha256sum
+dist/
+
+# Prebuilt EasyTier binaries live in the repository on purpose (the module
+# ships an Android arm64 core). Only their download leftovers are ignored.
+module/bin/*.tmp
+module/bin/*.part
+
+# Local install / test leftovers
+*.log
+*.tmp
+*.bak
+*~
+.DS_Store
+Thumbs.db
+
+# --- Editors ---------------------------------------------------------------
+.vscode/
+.idea/
+*.iml
+*.swp
+
+# --- WebUI dependencies (WebUI itself is plain JS, no build step) ----------
+node_modules/
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+
+# --- Rendered previews -----------------------------------------------------
+preview/
+!assets/

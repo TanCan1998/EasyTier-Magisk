@@ -1,0 +1,52 @@
+name: Release
+
+# Publishes an immutable release from module/ on every v* tag.
+# KernelSU Modules picks the release up automatically once the repository
+# is registered on https://modules.kernelsu.org.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)publish
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Zips ./module, prechecks it with the KernelSU Modules validator and
+      # publishes it as an immutable release. Fails if the versionCode does not
+      # increase, so install buttons never downgrade users.
+      - uses: KernelSU-Modules/tools/actions/module-release@e0ac1a6193e698beac3c2fc47dec88d180efca8a
+        id: release
+        with:
+          module-dir: module
+          manifest: module.yaml
+          tag: ${{ github.event.inputs.tag || github.ref_name }}
+          prerelease: ${{ contains(github.event.inputs.tag || github.ref_name, '-') }}
+          generate-release-notes: true
+
+      - name: Summary
+        env:
+          ASSET_NAME: ${{ steps.release.outputs.asset-name }}
+          SHA256: ${{ steps.release.outputs.sha256 }}
+          VERSION: ${{ steps.release.outputs.version }}
+          VERSION_CODE: ${{ steps.release.outputs.version-code }}
+        run: |
+          {
+            echo "### ${ASSET_NAME}"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| version | ${VERSION} |"
+            echo "| versionCode | ${VERSION_CODE} |"
+            echo "| sha256 | ${SHA256} |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -153,7 +153,8 @@ ip rule add pref 8999 to 10.173.243.0/24 lookup main
 │   ├── bin/                # 官方 EasyTier 2.6.4 arm64 核心
 │   ├── scripts/
 │   │   ├── control.sh      # 启停、TUN 就绪检测、中继解析与连接器
-│   │   ├── netwatch.sh     # 网络跟随 + 自愈守护
+│   │   ├── netwatch.sh     # 网络跟随 + 自愈守护 + WebUI 动作队列
+│   │   ├── spawn.sh        # 脱离管理器 App cgroup 后 exec
 │   │   ├── status.sh       # WebUI 状态 JSON
 │   │   ├── apply-config.sh # 表单校验与原子写入
 │   │   └── webui.sh        # WebUI 命令分发
@@ -177,20 +178,29 @@ GitHub Actions 每天北京时间 09:23 检查 EasyTier 最新的稳定 Release�
      ├─ 等待 sys.boot_completed
      ├─ control.sh start
      │    ├─ 校验 config.toml 权限（0600、root）
+     │    ├─ spawn.sh：脱离调用方 App cgroup → 根 cgroup
      │    ├─ 启动 easytier-core（RPC 仅 127.0.0.1）
      │    ├─ 等 TUN 拿到固定地址
      │    ├─ 加 ip rule 8999 → 私有网段走 main 表
      │    └─ 系统解析中继域名 → 运行时 IP 连接器
-     └─ netwatch.sh start（每 5s）
+     └─ netwatch.sh start（根 cgroup 常驻守护）
+          ├─ 处理 WebUI 动作队列 → 核心永远由守护启动
           ├─ 出口网卡/地址/网关变化 → restart（重绑 socket、重解析中继）
           ├─ 核心消失 3 拍 → 拉起
+          ├─ 核心所在 cgroup 被冻结 → 立即 restart
+          ├─ RPC 连续 2 次超时 → restart
           └─ 中继已连但对端为空 4 拍 → follow，仍无对端 → restart
 ```
+
+WebUI 只是客户端：启停、重启、保存配置都写入动作队列，由根 cgroup 中的守护进程执行。管理器的 `ksu.exec` 在管理器 App 的 cgroup 内运行，Android 在管理器退到后台后会冻结整个 cgroup；`spawn.sh` 在 `exec` 前把自身 PID 写入 `/sys/fs/cgroup/cgroup.procs`，因此核心和守护都不会随管理器一起被冻结。手动「停止」会写入 `paused` 标记，守护不会自动拉起，直到再次点击「启动」。
 
 ## 常见问题
 
 **WebUI 一直显示「读取中」**
 管理器通过 `ksu.exec(command, options, callbackName)` 回调，第三个参数必须是**全局函数名**。模块前端已按此实现；若仍无响应，关掉页面重开（管理器会重新注入桥接）。
+
+**在 WebUI 里重启后，管理器切到后台就断网**
+已修复（v1.0.4）：WebUI 动作改由根 cgroup 守护执行，核心启动前通过 `spawn.sh` 脱离管理器 App cgroup，不再随之被冻结。旧版本若遇到，执行一次 `sh /data/adb/modules/easytier_minis/scripts/netwatch.sh start` 即可切到新链路。
 
 **装好之后没有自动连接**
 首次安装可能因没有配置而处于停用状态：进 WebUI 填好配置并保存，再打开「开机自动加入」。

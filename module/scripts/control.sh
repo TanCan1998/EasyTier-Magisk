@@ -135,7 +135,10 @@ start_core() {
     fi
     ip -4 rule del pref "$priority" to "$cidr" lookup main 2>/dev/null || true
 
-    /system/bin/setsid "$core" --disable-env-parsing --rpc-portal 127.0.0.1:15888 \
+    # spawn.sh leaves the caller's app cgroup first, otherwise a WebUI-triggered
+    # core is frozen by Android as soon as the manager goes to the background.
+    /system/bin/setsid /system/bin/sh "$MODDIR/scripts/spawn.sh" "$core" \
+        --disable-env-parsing --rpc-portal 127.0.0.1:15888 \
         -c "$config" </dev/null >/dev/null 2>&1 9>&- &
     printf '%s\n' "$!" >"$base/core.pid"
 

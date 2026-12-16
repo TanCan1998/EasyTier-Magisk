@@ -22,7 +22,7 @@
   <img alt="root" src="https://img.shields.io/badge/Root-Magisk%20%7C%20KernelSU%20%7C%20SukiSU-60a5fa?style=flat-square">
   <img alt="vpn slot" src="https://img.shields.io/badge/VPN%20slot-not%20used-34d399?style=flat-square">
   <img alt="webui" src="https://img.shields.io/badge/WebUI-built--in-2dd4bf?style=flat-square">
-  <img alt="easytier" src="https://img.shields.io/badge/EasyTier-2.6.4-60a5fa?style=flat-square">
+  <img alt="easytier" src="https://img.shields.io/badge/EasyTier-2.7.1-60a5fa?style=flat-square">
 </p>
 
 ---
@@ -113,6 +113,7 @@ uri = "tcp://et1.example.com:11010"
 [flags]
 dev_name = "et_home"
 enable_encryption = true
+enable_ipv6 = true          # 允许 IPv6 传输与打洞
 enable_exit_node = false   # 不接管别人的出口
 accept_dns = false         # 不改系统 DNS
 disable_upnp = true
@@ -150,7 +151,7 @@ ip rule add pref 8999 to 10.173.243.0/24 lookup main
 │   ├── service.sh          # 开机：等 boot_completed 后拉起核心与守护
 │   ├── uninstall.sh        # 卸载：停核心、清路由、删除运行时目录
 │   ├── action.sh           # 管理器「操作」按钮
-│   ├── bin/                # 官方 EasyTier 2.6.4 arm64 核心
+│   ├── bin/                # 官方 EasyTier 2.7.1 arm64 核心
 │   ├── scripts/
 │   │   ├── control.sh      # 启停、TUN 就绪检测、中继解析与连接器
 │   │   ├── netwatch.sh     # 网络跟随 + 自愈守护 + WebUI 动作队列

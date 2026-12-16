@@ -69,8 +69,8 @@ peer_count() {
 }
 
 connector_up() {
-    /system/bin/timeout 4 "$cli" -o json connector list 2>/dev/null |
-        grep -Ec '"status": 0[,]?$' 2>/dev/null || true
+    /system/bin/timeout 4 "$cli" connector list 2>/dev/null |
+        grep -Ec 'status: Connected' 2>/dev/null || true
 }
 
 rpc_ok() {

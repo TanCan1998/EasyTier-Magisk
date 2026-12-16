@@ -25,5 +25,5 @@ SOFTWARE.
 Third-party components bundled in module/bin/ are distributed under their own
 licenses:
 
-- EasyTier (easytier-core, easytier-cli) v2.6.4 — Apache License 2.0
+- EasyTier (easytier-core, easytier-cli) v2.7.1 — Apache License 2.0
   https://github.com/EasyTier/EasyTier

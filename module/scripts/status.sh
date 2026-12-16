@@ -80,7 +80,7 @@ case "$peers" in *'['*) : ;; *) peers='[]' ;; esac
 connected=0
 total=0
 if [ -n "$pid" ]; then
-    connected=$("$cli" -o json connector list 2>/dev/null | grep -Ec '"status": 0[,]?$')
+    connected=$("$cli" connector list 2>/dev/null | grep -Ec 'status: Connected')
     total=$("$cli" -o json connector list 2>/dev/null | grep -Ec '"url": "')
 fi
 

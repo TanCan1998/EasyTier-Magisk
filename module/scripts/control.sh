@@ -49,6 +49,11 @@ peer_uri() {
     sed -n 's/^[[:space:]]*uri[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$config" 2>/dev/null | head -n 1
 }
 
+# All configured peer URLs, one per line.
+peer_uris() {
+    sed -n 's/^[[:space:]]*uri[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$config" 2>/dev/null
+}
+
 split_peer() {
     uri=$(peer_uri)
     hostport=${uri#*://}
@@ -62,6 +67,9 @@ split_peer() {
 # while Android's resolver works. Resolve through Android and attach the IP.
 resolve_host() {
     host=$1
+    case "$host" in
+        [0-9]*.[0-9]*.[0-9]*.[0-9]*) printf '%s\n' "$host"; return 0 ;;
+    esac
     address=$(timeout 4 ping -n -c 1 -W 1 "$host" 2>/dev/null |
         sed -n '1s/^PING [^ ]* (\([0-9.]*\)).*/\1/p')
     [ -n "$address" ] || return 1
@@ -74,32 +82,62 @@ connector_state() {
 
 connect_relay() {
     running_pid >/dev/null || return 1
-    canonical=$(peer_uri)
-    set -- $(split_peer)
-    host=$1
-    port=$2
-    address=$(resolve_host "$host") || {
-        log "relay resolve failed: $host"
-        return 1
-    }
-    # Drop runtime IP connectors that no longer match, keep the canonical URL.
-    connector_state | sed -n 's/.*"url": "\([^"]*\)".*/\1/p' | while read -r url; do
+    configured=$(peer_uris)
+    [ -n "$configured" ] || return 1
+
+    # Resolve every configured peer through Android's resolver and keep a
+    # scheme://ip:port connector for it (the core's built-in resolver fails on
+    # several public node domains).
+    targets=
+    for uri in $configured; do
+        scheme=${uri%%://*}
+        case "$scheme" in tcp|udp) ;; *) continue ;; esac
+        hostport=${uri#*://}
+        host=${hostport%:*}
+        port=${hostport##*:}
+        case "$port" in ''|*[!0-9]*) port=11010 ;; esac
+        address=$(resolve_host "$host") || {
+            log "relay resolve failed: $host"
+            continue
+        }
+        targets="$targets $scheme://$address:$port"
+    done
+    [ -n "$targets" ] || return 1
+
+    # Drop runtime connectors that no longer match any configured peer, while
+    # keeping every configured URL and its resolved-IP connector.
+    connector_state | sed -n 's/.*"url": "\([^"]*\)".*/\1/p' | while IFS= read -r url; do
+        [ -n "$url" ] || continue
+        keep=0
+        for cfgurl in $configured; do
+            [ "$url" = "$cfgurl" ] && keep=1 && break
+        done
+        if [ "$keep" -eq 0 ]; then
+            for target in $targets; do
+                [ "$url" = "$target" ] && keep=1 && break
+            done
+        fi
+        [ "$keep" -eq 1 ] && continue
         case "$url" in
-            "tcp://$address:$port"|"$canonical"|"") continue ;;
-            tcp://*)
+            *://*)
                 "$cli" connector remove "$url" >/dev/null 2>&1 && log "connector removed: $url"
                 ;;
         esac
     done
-    if connector_state | grep -Fq "\"tcp://$address:$port\""; then
-        return 0
-    fi
-    if "$cli" connector add "tcp://$address:$port" >/dev/null 2>&1; then
-        log "connector added: tcp://$address:$port ($host)"
-        return 0
-    fi
-    log "connector add failed: tcp://$address:$port"
-    return 1
+
+    rc=0
+    for target in $targets; do
+        if connector_state | grep -Fq "\"url\": \"$target\""; then
+            continue
+        fi
+        if "$cli" connector add "$target" >/dev/null 2>&1; then
+            log "connector added: $target"
+        else
+            log "connector add failed: $target"
+            rc=1
+        fi
+    done
+    return $rc
 }
 
 stop_core() {

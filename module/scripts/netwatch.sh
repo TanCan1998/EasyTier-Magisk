@@ -12,10 +12,11 @@ cli=$MODDIR/bin/easytier-cli
 stats=$base/logs/ops.log
 pidfile=$base/netwatch.pid
 interval=${NETWATCH_INTERVAL:-5}
+peers_interval=${AUTO_PEERS_INTERVAL:-3600}
 request=$base/request
 response=$base/response
 
-mkdir -p "$base/logs"
+mkdir -p "$base/logs" "$base/auto-peers"
 
 log() {
     printf '%s netwatch: %s\n' "$(date '+%F %T')" "$*" >>"$stats"
@@ -197,6 +198,8 @@ run_loop() {
                 elif [ ! -e "$base/paused" ]; then
                     /system/bin/sh "$ctl" start >/dev/null 2>&1
                 fi
+                # Network path changed: re-probe public relays soon.
+                printf '%s\n' "$(( $(date +%s) + 15 ))" >"$base/auto-peers/next-run"
                 last=$sig
             fi
 
@@ -240,6 +243,18 @@ run_loop() {
                 else
                     [ "${peers:-0}" -gt 0 ] && miss=0
                 fi
+            fi
+
+            # Periodically refresh the public relay pool (peers.sh records the
+            # next due time; network changes pull it forward).
+            now=$(date +%s)
+            next_pr=$(cat "$base/auto-peers/next-run" 2>/dev/null || echo 0)
+            case "$next_pr" in ''|*[!0-9]*) next_pr=0 ;; esac
+            if [ "$now" -ge "$next_pr" ] && [ ! -e "$base/paused" ] && [ ! -e "$base/netwatch.stop" ]; then
+                printf '%s\n' "$((now + peers_interval))" >"$base/auto-peers/next-run"
+                log "auto peers refresh triggered"
+                /system/bin/setsid /system/bin/sh "$MODDIR/scripts/peers.sh" refresh \
+                    </dev/null >/dev/null 2>&1 &
             fi
         fi
         tick=$((tick + 1))

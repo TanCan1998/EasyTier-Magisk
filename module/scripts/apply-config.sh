@@ -39,8 +39,22 @@ for arg in "$@"; do
         peer)
             printf '%s' "$val" | grep -Eq '^(tcp|udp|ws|wss|wg)://[A-Za-z0-9._:-]+:[0-9]{1,5}$' ||
                 fail "共享节点格式应为 tcp://host:port"
-            set_value uri "\"$val\""
-            changed="$changed peer" ;;
+            # Only edit the first peer; auto-peers keeps a list of [[peer]] blocks.
+            current_uri=$(sed -n 's/^[[:space:]]*uri[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$tmp" | head -n 1)
+            if [ "$val" != "$current_uri" ]; then
+                awk -v v="$val" '
+                    BEGIN { done = 0 }
+                    {
+                        if (!done && $0 ~ /^[[:space:]]*uri[[:space:]]*=/) {
+                            sub(/=.*/, "= \"" v "\"")
+                            done = 1
+                        }
+                        print
+                    }
+                ' "$tmp" >"$tmp.peer" && mv "$tmp.peer" "$tmp"
+                rm -f "$tmp.peer"
+                changed="$changed peer"
+            fi ;;
         ipv4)
             printf '%s' "$val" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$' ||
                 fail "虚拟 IPv4 需为地址/掩码"

@@ -94,7 +94,7 @@ Android 上让 EasyTier 工作通常只有两条路：用官方 App 走 `VpnServ
 - 被移出列表的连接器先保留 5 分钟宽限再移除，不会立刻拆掉仍在使用的 P2P 路径
 - WiFi ↔ 移动数据切换或网络恢复后 15 秒内做同一套健康检查，只有中继不可用才重新探测
 - 状态页不可用、探测全部失败或结果不理想时保留现有节点，并在 10 分钟后重试
-- 可选「必保对端」：把对端主机名或 IP 逐行写入 `/data/adb/easytier-minis/auto-peers/required-peers`（例如 `TIANXUAN2`）。刷新后 15 秒内对端没回来会自动回滚上一份配置；对端持续掉线 30 秒会提前安排重测
+- 可选「必保对端」：把对端主机名或 IP 逐行写入 `/data/adb/easytier-minis/auto-peers/required-peers`（例如 `TIANXUAN2`）。刷新后 15 秒内对端没回来会自动回滚上一份配置；对端持续掉线 30 秒会提前安排重测，掉线约 2 分钟仍未恢复则先执行 `follow`，仍不行重启核心（默认 300 秒冷却），不需要手动重启模块
 
 探测结果、下次刷新时间与历史配置写入 `/data/adb/easytier-minis/auto-peers/`，日志追加在 `ops.log`；探测失败节点的日志保留为 `auto-peers/logs/failed.*.log` 便于排查。
 
@@ -105,7 +105,7 @@ sh $M/scripts/peers.sh check     # 按健康度判断的调度检查（守护定
 sh $M/scripts/peers.sh status    # 查看固定/自动节点、探测结果与下次刷新时间
 ```
 
-可用环境变量调参：`AUTO_PEERS_INTERVAL`（成功刷新间隔，默认 3600 秒）、`AUTO_PEERS_RETRY`（失败重试与必保对端掉线后的最小重测间隔，默认 600 秒）、`AUTO_PEERS_MAX`（自动节点上限，默认 4）、`AUTO_PEERS_MIN`（自动节点少于此数时提前重测，默认 2）、`AUTO_PEERS_BATCH`（并发探测数，默认 3）、`AUTO_PEERS_PROBE_TIMEOUT`（单次握手超时，默认 8 秒）、`AUTO_PEERS_PROBE_ATTEMPTS`（单节点探测次数，默认 2）、`AUTO_PEERS_MAX_AGE`（最长多久强制探测一次，默认 86400 秒）、`AUTO_PEERS_HYSTERESIS`（在用节点延迟计分百分比，默认 70）、`AUTO_PEERS_CONNECTOR_GRACE`（移出列表的连接器宽限秒数，默认 300）、`AUTO_PEERS_VERIFY_WAIT`（刷新后等待必保对端的秒数，默认 15）、`AUTO_PEERS_URL`（状态页地址）。
+可用环境变量调参：`AUTO_PEERS_INTERVAL`（成功刷新间隔，默认 3600 秒）、`AUTO_PEERS_RETRY`（失败重试与必保对端掉线后的最小重测间隔，默认 600 秒）、`AUTO_PEERS_MAX`（自动节点上限，默认 4）、`AUTO_PEERS_MIN`（自动节点少于此数时提前重测，默认 2）、`AUTO_PEERS_BATCH`（并发探测数，默认 3）、`AUTO_PEERS_PROBE_TIMEOUT`（单次握手超时，默认 8 秒）、`AUTO_PEERS_PROBE_ATTEMPTS`（单节点探测次数，默认 2）、`AUTO_PEERS_MAX_AGE`（最长多久强制探测一次，默认 86400 秒）、`AUTO_PEERS_HYSTERESIS`（在用节点延迟计分百分比，默认 70）、`AUTO_PEERS_CONNECTOR_GRACE`（移出列表的连接器宽限秒数，默认 300）、`AUTO_PEERS_VERIFY_WAIT`（刷新后等待必保对端的秒数，默认 15）、`AUTO_PEERS_RECOVER_CHECKS`（必保对端连续丢失多少次检查后进入 follow/restart 自愈，默认 24，约 2 分钟）、`AUTO_PEERS_RECOVER_COOLDOWN`（自愈冷却秒数，默认 300）、`AUTO_PEERS_URL`（状态页地址）。
 
 ### 命令行
 
@@ -224,6 +224,7 @@ GitHub Actions 每天北京时间 09:23 检查 EasyTier 最新的稳定 Release�
      └─ netwatch.sh start（根 cgroup 常驻守护）
           ├─ 处理 WebUI 动作队列 → 核心永远由守护启动
           ├─ 出口网卡/地址/网关变化 → restart（重绑 socket、重解析中继）
+          ├─ 模块文件被升级覆盖 → restart 核心并 exec 新守护（升级无需重启手机）
           ├─ 到点或网络切换后 → peers.sh check：健康则跳过；不健康才抓列表、实测握手/延迟 → 只重写标记块内的 [[peer]]
           ├─ 核心消失 3 拍 → 拉起
           ├─ 核心所在 cgroup 被冻结 → 立即 restart
@@ -240,6 +241,9 @@ WebUI 只是客户端：启停、重启、保存配置都写入动作队列，�
 
 **在 WebUI 里重启后，管理器切到后台就断网**
 已修复（v1.0.4）：WebUI 动作改由根 cgroup 守护执行，核心启动前通过 `spawn.sh` 脱离管理器 App cgroup，不再随之被冻结。旧版本若遇到，执行一次 `sh /data/adb/modules/easytier_minis/scripts/netwatch.sh start` 即可切到新链路。
+
+**升级模块后需要重启手机吗**
+不需要（v1.0.9 起）：覆盖安装后守护会在约 30 秒内发现模块文件变化，自动重启核心以加载新的二进制和配置，并 `exec` 新的守护脚本；WebUI 刷新即生效。新装模块或需要启用/停用模块时才需要重启手机。
 
 **装好之后没有自动连接**
 首次安装可能因没有配置而处于停用状态：进 WebUI 填好配置并保存，再打开「开机自动加入」。

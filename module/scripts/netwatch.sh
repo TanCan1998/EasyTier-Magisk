@@ -22,6 +22,18 @@ log() {
     printf '%s netwatch: %s\n' "$(date '+%F %T')" "$*" >>"$stats"
 }
 
+# Fingerprint of the module files loaded by this running instance. An in-place
+# module upgrade changes them; the watcher then restarts the core and
+# re-executes itself, so upgrades take effect without rebooting the phone.
+code_stamp() {
+    files="$MODDIR/module.prop $MODDIR/bin/easytier.version $MODDIR/scripts/control.sh $MODDIR/scripts/netwatch.sh $MODDIR/scripts/peers.sh $MODDIR/scripts/apply-config.sh $MODDIR/scripts/status.sh $MODDIR/scripts/webui.sh"
+    if command -v md5sum >/dev/null 2>&1; then
+        cat $files 2>/dev/null | md5sum | awk '{print $1}'
+    else
+        cat $files 2>/dev/null | cksum
+    fi
+}
+
 cgroup_of() {
     sed -n 's/^0::\(.*\)$/\1/p' "/proc/$1/cgroup" 2>/dev/null | head -n 1
 }
@@ -81,6 +93,29 @@ required_missing() {
         return 0
     done <"$base/auto-peers/required-peers"
     return 1
+}
+
+# Escalate when a required peer stays missing: re-sync connectors first, then
+# restart the core (mirrors the manual recovery that always works). Runs in
+# the background so the request queue keeps being served.
+recover_required() {
+    checks=$1
+    log "required peer missing for $((checks * interval))s; trying follow"
+    /system/bin/sh "$ctl" follow >/dev/null 2>&1 || true
+    sleep 3
+    if ! required_missing; then
+        log "required peer recovered after follow"
+        return 0
+    fi
+    log "required peer still missing after follow; restarting core"
+    /system/bin/sh "$ctl" restart >/dev/null 2>&1 || true
+    sleep 4
+    if ! required_missing; then
+        log "required peer recovered after restart"
+    else
+        log "required peer still missing after restart"
+    fi
+    return 0
 }
 
 connector_up() {
@@ -188,8 +223,10 @@ run_loop() {
     rpc_miss=0
     req_miss=0
     last_guard=0
+    last_recover=0
     disabled_ticks=0
     tick=0
+    stamp=$(code_stamp)
     iface=$(printf '%s\n' "$last" | cut -d'|' -f1)
     log "watching: ${last:-no-network} ($(iface_kind "$iface")) cgroup $(cgroup_of "$$")"
     while :; do
@@ -202,6 +239,20 @@ run_loop() {
             continue
         fi
         disabled_ticks=0
+
+        # Pick up an in-place module upgrade: wait for the new files to settle,
+        # restart the core (new binary/config) and hand over to the new watcher.
+        if [ "$((tick % 6))" -eq 0 ] && [ -n "$stamp" ]; then
+            new_stamp=$(code_stamp)
+            if [ -n "$new_stamp" ] && [ "$new_stamp" != "$stamp" ]; then
+                sleep 2
+                if [ "$(code_stamp)" = "$new_stamp" ]; then
+                    log "module files changed; reloading watcher and core"
+                    /system/bin/sh "$ctl" restart >/dev/null 2>&1 || true
+                    exec /system/bin/sh "$MODDIR/scripts/netwatch.sh" run
+                fi
+            fi
+        fi
 
         if [ "$((tick % interval))" -eq 0 ]; then
             sig=$(net_sig)
@@ -262,16 +313,25 @@ run_loop() {
                 # Watch the peers listed in auto-peers/required-peers: when one
                 # stays missing, pull the relay re-probe forward (at most once
                 # per retry window) instead of waiting for the hourly slot.
+                # Still missing after recover_checks? Escalate to follow, then
+                # to a core restart, at most once per recover_cooldown.
                 if [ -s "$base/auto-peers/required-peers" ]; then
                     if required_missing; then
                         req_miss=$((req_miss + 1))
-                        if [ "$req_miss" -ge 6 ] && [ $(( $(date +%s) - last_guard )) -ge "${AUTO_PEERS_RETRY:-600}" ]; then
-                            last_guard=$(date +%s)
-                            req_miss=0
+                        now_req=$(date +%s)
+                        if [ "$req_miss" -ge 6 ] && [ $((now_req - last_guard)) -ge "${AUTO_PEERS_RETRY:-600}" ]; then
+                            last_guard=$now_req
                             log "required peer missing; scheduling relay re-probe"
-                            printf '%s\n' "$(( $(date +%s) + 5 ))" >"$base/auto-peers/next-run"
+                            printf '%s\n' "$((now_req + 5))" >"$base/auto-peers/next-run"
+                        fi
+                        if [ "$req_miss" -ge "${AUTO_PEERS_RECOVER_CHECKS:-24}" ] &&
+                            [ $((now_req - last_recover)) -ge "${AUTO_PEERS_RECOVER_COOLDOWN:-300}" ]; then
+                            last_recover=$now_req
+                            req_miss=0
+                            recover_required "${AUTO_PEERS_RECOVER_CHECKS:-24}" &
                         fi
                     else
+                        [ "$req_miss" -gt 0 ] && log "required peer back online"
                         req_miss=0
                     fi
                 fi

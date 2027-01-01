@@ -114,6 +114,44 @@
 
   function text(id, value) { $(id).textContent = value; }
 
+  /* Reading, restarting and saving share one indeterminate top bar so every
+     request that waits on the root shell gives visible feedback. */
+  var loadingCount = 0;
+  var progressTimer = null;
+
+  function beginLoading() {
+    loadingCount += 1;
+    if (loadingCount === 1) {
+      clearTimeout(progressTimer);
+      progressTimer = setTimeout(function () {
+        if (loadingCount > 0 && $('progress')) $('progress').hidden = false;
+      }, 120);
+    }
+  }
+
+  function endLoading() {
+    loadingCount = Math.max(0, loadingCount - 1);
+    if (loadingCount === 0) {
+      clearTimeout(progressTimer);
+      if ($('progress')) $('progress').hidden = true;
+    }
+  }
+
+  /* Inline spinner + "动作中…" label for buttons and the autostart switch. */
+  function markBusy(elId, label) {
+    var el = elId ? $(elId) : null;
+    if (!el) return function () {};
+    var isCheckbox = el.type === 'checkbox';
+    var target = isCheckbox ? el.closest('.switch') : el;
+    var original = el.textContent;
+    if (target) target.classList.add('loading');
+    if (!isCheckbox) el.textContent = label + '中…';
+    return function () {
+      if (target) target.classList.remove('loading');
+      if (!isCheckbox) el.textContent = original;
+    };
+  }
+
   function kindLabel(kind) {
     return { wifi: 'WiFi', mobile: '移动数据', ethernet: '有线/USB', none: '无网络' }[kind] || '其他';
   }
@@ -226,7 +264,8 @@
     });
   }
 
-  function refresh() {
+  function refresh(quiet) {
+    if (!quiet) beginLoading();
     return withTimeout(run('sh ' + SCRIPT + ' status'), 12000, '读取状态超时，请确认已授予 Root 权限')
       .then(function (result) {
         var parsed;
@@ -241,21 +280,26 @@
         banner('无法读取状态：' + error.message);
         $('statePill').textContent = '异常';
         $('statePill').dataset.state = 'error';
+      })
+      .finally(function () {
+        if (!quiet) endLoading();
       });
   }
 
-  function act(label, command, confirmText) {
+  function act(buttonId, label, command, confirmText) {
     if (busy) return;
     if (confirmText && !window.confirm(confirmText)) return;
     busy = true;
     banner('');
     toast(label + '…');
+    beginLoading();
+    var restore = markBusy(buttonId, label);
     withTimeout(run(command), 25000, label + '超时')
       .then(function (result) {
         if (result.code !== 0) throw new Error(result.err || '命令失败');
         var data;
         try { data = JSON.parse(result.out); } catch (error) { data = null; }
-        if (data) render(data); else return refresh();
+        if (data) render(data); else return refresh(true);
         toast(label + '完成');
       })
       .catch(function (error) {
@@ -263,7 +307,9 @@
       })
       .finally(function () {
         busy = false;
-        refresh();
+        restore();
+        endLoading();
+        refresh(true);
       });
   }
 
@@ -291,6 +337,8 @@
     var command = 'sh ' + SCRIPT + ' apply ' + args.map(shellQuote).join(' ');
     busy = true;
     toast('保存中…');
+    beginLoading();
+    var restore = markBusy('btnSave', '保存');
     withTimeout(run(command), 25000, '保存超时')
       .then(function (result) {
         if (result.code !== 0 || result.out.indexOf('SAVED') === -1) {
@@ -299,27 +347,31 @@
         $('fSecret').value = '';
         configFilled = false;
         toast('配置已保存');
-        return refresh();
+        return refresh(true);
       })
       .catch(function (error) {
         toast('保存失败：' + error.message.trim(), true);
       })
-      .finally(function () { busy = false; });
+      .finally(function () {
+        busy = false;
+        restore();
+        endLoading();
+      });
   }
 
   function bind() {
     $('btnStart').addEventListener('click', function () {
-      act('启动', 'sh ' + SCRIPT + ' start');
+      act('btnStart', '启动', 'sh ' + SCRIPT + ' start');
     });
     $('btnRestart').addEventListener('click', function () {
-      act('重启', 'sh ' + SCRIPT + ' restart');
+      act('btnRestart', '重启', 'sh ' + SCRIPT + ' restart');
     });
     $('btnStop').addEventListener('click', function () {
-      act('停止', 'sh ' + SCRIPT + ' stop', '停止后私有网络会断开，日常联网不受影响。继续？');
+      act('btnStop', '停止', 'sh ' + SCRIPT + ' stop', '停止后私有网络会断开，日常联网不受影响。继续？');
     });
     $('autostart').addEventListener('change', function () {
       var on = $('autostart').checked;
-      act(on ? '开启自启' : '关闭自启', 'sh ' + SCRIPT + ' autostart ' + (on ? 'on' : 'off'),
+      act('autostart', on ? '开启自启' : '关闭自启', 'sh ' + SCRIPT + ' autostart ' + (on ? 'on' : 'off'),
         on ? '' : '关闭后重启手机不会自动加入私有网络。继续？');
     });
     $('configForm').addEventListener('submit', saveConfig);
@@ -328,7 +380,7 @@
         clearInterval(timer);
       } else {
         refresh();
-        timer = setInterval(refresh, 5000);
+        timer = setInterval(function () { refresh(true); }, 5000);
       }
     });
   }
@@ -344,6 +396,6 @@
       return;
     }
     refresh();
-    timer = setInterval(refresh, 5000);
+    timer = setInterval(function () { refresh(true); }, 5000);
   });
 })();

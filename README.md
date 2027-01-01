@@ -38,7 +38,7 @@ Android 上让 EasyTier 工作通常只有两条路：用官方 App 走 `VpnServ
 | 🧩 **不占用 VPN 槽位** | 自己建 TUN 网卡，`dumpsys vpn_management` 里始终没有活跃 VPN |
 | 🚀 **开机自动加入** | 等 `sys.boot_completed` 后启动，失败自动重试 3 次 |
 | 📶 **网络自动跟随** | 监听实际出口网卡/地址/网关，WiFi ↔ 移动数据切换时重绑连接并重新解析中继 |
-| 🧭 **公共节点自动优选** | 定时从社区状态页获取公共节点，本机实测握手与延迟后自动写入可中转且最快的节点；网络切换后立即重测 |
+| 🧭 **公共节点自动优选** | 定时从社区状态页获取公共节点，本机实测握手与延迟后写入标记块内的可中转节点；手填的固定节点永不被覆盖，网络切换后只在必要时重测 |
 | 🩺 **自愈** | 核心进程消失自动拉起；中继已连但对端为空时自动刷新中继，必要时重启 |
 | 🎛️ **内置 WebUI** | 状态、对端、日志、启停、开机自启、组网参数编辑，全部在管理器内完成 |
 | 🔒 **密钥只写不读** | 网络密钥写入 root 专属配置（`0600`），WebUI 永不回显 |
@@ -77,29 +77,35 @@ Android 上让 EasyTier 工作通常只有两条路：用官方 App 走 `VpnServ
 | 启动 / 重启 / 停止 | 立即控制核心 |
 | 开机自动加入 | 写入/删除 `disabled` 标记；关闭后重启也不会自动连接 |
 | 对端节点 | 在线节点、P2P/中继、延迟、地址 |
-| 组网配置 | 网络名、首选共享节点、虚拟 IPv4、密钥、加密 / 出口 / DNS 接管 / UPnP 开关 |
+| 组网配置 | 网络名、固定节点（手动，永不被自动优选覆盖）、虚拟 IPv4、密钥、加密 / 出口 / DNS 接管 / UPnP 开关 |
+| 自动优选 | 状态卡显示自动节点数量与下次校验时间；悬停可看完整节点列表 |
 | 运行日志 | 启动、网络切换、配置变更记录（只存事件，不记密钥） |
 
 保存配置时，新配置会先经 `easytier-core --check-config` 校验，通过后才原子替换并重启核心；校验失败则原配置保持不变。
 
 ### 公共节点自动优选
 
-公共中继随时可能失效，模块内置 `peers.sh` 自动维护节点列表：
+公共中继随时可能失效，模块内置 `peers.sh` 自动维护**标记块内**的节点列表；你在 WebUI 或配置里手填的**固定节点**（标记块外的 `[[peer]]`）永远不会被自动流程修改。
 
-- 默认每小时从社区公共节点状态页（`info.qtet.cn` 的 EasyTier 状态页，可用 `AUTO_PEERS_URL` 改为自有监控）读取节点列表，并识别标记为「禁中转」的节点
-- 先经 Android 系统解析域名，再为每个节点起一个不建 TUN 的临时探测核心，要求完成 EasyTier 握手、稳定保持 2 秒且延迟数据正常，最后按「可中转优先、延迟其次」选出最多 4 个
-- 选中的节点整体写入 `config.toml` 的全部 `[[peer]]`，并通过 `follow` 热同步连接器，不中断当前隧道
-- WiFi ↔ 移动数据切换或网络恢复后 15 秒内自动重测；探测全部失败时保留现有节点并在 10 分钟后重试
+- 默认每小时到点先做健康检查：自动节点都连得上、必保对端在线且 24 小时内探测过，就跳过重测（只顺延下一次），不再每小时无条件重写
+- 需要重测时，从社区公共节点状态页（`info.qtet.cn` 的 EasyTier 状态页，可用 `AUTO_PEERS_URL` 改为自有监控）读取节点列表，并识别标记为「禁中转」的节点；已在用的自动节点也会继续参与探测
+- 先经 Android 系统解析域名，再为每个节点起一个不建 TUN 的临时探测核心，要求完成 EasyTier 握手、稳定保持 2 秒且延迟数据正常（默认单次超时 8 秒、失败再试 1 次），最后按「可中转优先、延迟其次」选出最多 4 个；**在用的节点按 70% 延迟计分**，新节点要明显更快才会替换
+- 选中的节点只写入 `# >>> auto-peers >>>` … `# <<< auto-peers <<<` 之间，与固定节点重复的条目自动跳过；写入前经核心校验，并保留最近 5 份历史配置，然后热同步连接器
+- 被移出列表的连接器先保留 5 分钟宽限再移除，不会立刻拆掉仍在使用的 P2P 路径
+- WiFi ↔ 移动数据切换或网络恢复后 15 秒内做同一套健康检查，只有中继不可用才重新探测
+- 状态页不可用、探测全部失败或结果不理想时保留现有节点，并在 10 分钟后重试
+- 可选「必保对端」：把对端主机名或 IP 逐行写入 `/data/adb/easytier-minis/auto-peers/required-peers`（例如 `TIANXUAN2`）。刷新后 15 秒内对端没回来会自动回滚上一份配置；对端持续掉线 30 秒会提前安排重测
 
-探测结果与下次刷新时间会写入 `/data/adb/easytier-minis/auto-peers/`，日志追加在 `ops.log`。
+探测结果、下次刷新时间与历史配置写入 `/data/adb/easytier-minis/auto-peers/`，日志追加在 `ops.log`；探测失败节点的日志保留为 `auto-peers/logs/failed.*.log` 便于排查。
 
 ```sh
 M=/data/adb/modules/easytier_minis
 sh $M/scripts/peers.sh refresh   # 立即重新获取并优选
-sh $M/scripts/peers.sh status    # 查看探测结果、当前节点与下次刷新时间
+sh $M/scripts/peers.sh check     # 按健康度判断的调度检查（守护定时调用）
+sh $M/scripts/peers.sh status    # 查看固定/自动节点、探测结果与下次刷新时间
 ```
 
-可用环境变量调参：`AUTO_PEERS_INTERVAL`（成功刷新间隔，默认 3600 秒）、`AUTO_PEERS_RETRY`（失败重试，默认 600 秒）、`AUTO_PEERS_MAX`（保留节点数，默认 4）、`AUTO_PEERS_BATCH`（并发探测数，默认 3）、`AUTO_PEERS_PROBE_TIMEOUT`（单节点握手超时，默认 5 秒）、`AUTO_PEERS_URL`（状态页地址）。
+可用环境变量调参：`AUTO_PEERS_INTERVAL`（成功刷新间隔，默认 3600 秒）、`AUTO_PEERS_RETRY`（失败重试与必保对端掉线后的最小重测间隔，默认 600 秒）、`AUTO_PEERS_MAX`（自动节点上限，默认 4）、`AUTO_PEERS_MIN`（自动节点少于此数时提前重测，默认 2）、`AUTO_PEERS_BATCH`（并发探测数，默认 3）、`AUTO_PEERS_PROBE_TIMEOUT`（单次握手超时，默认 8 秒）、`AUTO_PEERS_PROBE_ATTEMPTS`（单节点探测次数，默认 2）、`AUTO_PEERS_MAX_AGE`（最长多久强制探测一次，默认 86400 秒）、`AUTO_PEERS_HYSTERESIS`（在用节点延迟计分百分比，默认 70）、`AUTO_PEERS_CONNECTOR_GRACE`（移出列表的连接器宽限秒数，默认 300）、`AUTO_PEERS_VERIFY_WAIT`（刷新后等待必保对端的秒数，默认 15）、`AUTO_PEERS_URL`（状态页地址）。
 
 ### 命令行
 
@@ -130,7 +136,13 @@ network_name = "home-example"
 network_secret = "…"       # 仅写在 0600 文件里
 
 [[peer]]
-uri = "tcp://et1.example.com:11010"
+uri = "tcp://et1.example.com:11010"   # 固定节点（手动填写，永不被自动优选覆盖）
+
+# >>> auto-peers >>>
+# 自动优选只维护这个标记块内部，块上方的手动节点不会被改动
+[[peer]]
+uri = "tcp://et2.example.com:11010"
+# <<< auto-peers <<<
 
 [flags]
 dev_name = "et_home"
@@ -141,7 +153,7 @@ accept_dns = false         # 不改系统 DNS
 disable_upnp = true
 ```
 
-`[[peer]]` 可以有多条。开启自动优先后，每次刷新会重写整个节点列表；WebUI 里保存「共享节点」只修改第一条，其余节点保持不变。
+`[[peer]]` 可以有多条。`# >>> auto-peers >>>` 标记块外的条目是固定节点，由 WebUI 的「固定节点」字段维护（可填多条，逗号或换行分隔），自动优选永不改动；标记块内由 `peers.sh` 自动维护。旧配置升级时会自动把原有节点迁移为固定节点并补上标记块。
 
 启动命令等价于：
 
@@ -212,7 +224,7 @@ GitHub Actions 每天北京时间 09:23 检查 EasyTier 最新的稳定 Release�
      └─ netwatch.sh start（根 cgroup 常驻守护）
           ├─ 处理 WebUI 动作队列 → 核心永远由守护启动
           ├─ 出口网卡/地址/网关变化 → restart（重绑 socket、重解析中继）
-          ├─ 到点或网络切换后 → peers.sh：抓列表、实测握手/延迟 → 重写 [[peer]]
+          ├─ 到点或网络切换后 → peers.sh check：健康则跳过；不健康才抓列表、实测握手/延迟 → 只重写标记块内的 [[peer]]
           ├─ 核心消失 3 拍 → 拉起
           ├─ 核心所在 cgroup 被冻结 → 立即 restart
           ├─ RPC 连续 2 次超时 → restart
@@ -233,7 +245,7 @@ WebUI 只是客户端：启停、重启、保存配置都写入动作队列，�
 首次安装可能因没有配置而处于停用状态：进 WebUI 填好配置并保存，再打开「开机自动加入」。
 
 **公共节点连不上 / 对端一直不出现**
-公网中继失效是常态。执行 `sh /data/adb/modules/easytier_minis/scripts/peers.sh refresh` 重新实测优选，再用 `peers.sh status` 查看结果。互通双方需要能到达同一个公共节点：若对端不会自动优选，请把它配置成与手机相同的可用节点（如 `tcp://easytier.weiai.org.cn:11010`）。
+公网中继失效是常态。执行 `sh /data/adb/modules/easytier_minis/scripts/peers.sh refresh` 重新实测优选，再用 `peers.sh status` 查看结果。互通双方需要能到达同一个公共节点：若对端不会自动优选，请把手机正在用的那个节点写进「固定节点」（WebUI）或 `required-peers`，这样自动优选不会把它换掉。已把对端写进 `/data/adb/easytier-minis/auto-peers/required-peers` 时，刷新后发现对端掉线会自动回滚上一份配置并提前重测。
 
 **提示中继连接但 ping 不通对端**
 先看对端是否真的在线（`easytier-cli peer`）。若对端是 Windows，绝大多数情况是防火墙把 EasyTier 网卡当成了「公用网络」而丢弃入站包：
@@ -263,7 +275,7 @@ ip rule del pref 8999 to 10.173.243.0/24 lookup main # 残留规则（正常卸�
 ## 已知限制
 
 - 仅提供 **arm64-v8a** 核心，不支持 32 位设备
-- 公共节点列表来自第三方社区状态页，节点可用性随各节点运营情况波动；自动优选只挑选当前网络下握手成功的节点
+- 公共节点列表来自第三方社区状态页，节点可用性随各节点运营情况波动；自动优选只挑选当前网络下握手成功的节点，较慢的节点可能探测超时（失败日志见 `auto-peers/logs/failed.*.log`）
 - 中继优先直接连接；P2P 打洞取决于双方 NAT，对称 NAT / 移动数据下可能长期走中继
 - 只代理 EasyTier 网段内的流量，不是全局代理，不会改变日常上网路径
 

@@ -4,14 +4,46 @@ set -u
 
 MODDIR=${MODDIR:-/data/adb/modules/easytier_minis}
 export MODDIR
-base=/data/adb/easytier-minis
+base=${EASYTIER_BASE:-/data/adb/easytier-minis}
 ctl=$MODDIR/scripts/control.sh
-cli=$MODDIR/bin/easytier-cli
+cli=${EASYTIER_CLI:-$MODDIR/bin/easytier-cli}
 config=$base/config.toml
 logfile=$base/logs/ops.log
 
 jesc() {
     printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+# Read [[peer]] uris inside (1) or outside (0) the managed auto-peers block.
+peer_uris_kind() {
+    awk -v want="$1" '
+        /^[[:space:]]*# >>> auto-peers >>>/ { auto = 1; next }
+        /^[[:space:]]*# <<< auto-peers <<</ { auto = 0; next }
+        ((want == 1) ? !auto : auto) { next }
+        /^[[:space:]]*uri[[:space:]]*=[[:space:]]*"/ {
+            line = $0
+            sub(/^[^"]*"/, "", line)
+            sub(/".*$/, "", line)
+            if (line != "") print line
+        }
+    ' "$config" 2>/dev/null
+}
+
+# stdin: one plain string per line -> JSON string array.
+lines_to_json() {
+    first=1
+    printf '['
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        [ "$first" -eq 1 ] || printf ','
+        printf '"%s"' "$(jesc "$line")"
+        first=0
+    done
+    printf ']'
+}
+
+num_or_zero() {
+    case "${1:-}" in ''|*[!0-9]*) printf '0' ;; *) printf '%s' "$1" ;; esac
 }
 
 toml_str() {
@@ -90,6 +122,14 @@ if grep -q '^network_secret[[:space:]]*=[[:space:]]*"' "$config" 2>/dev/null &&
     secret_set=true
 fi
 
+fixed_json=$(peer_uris_kind 0 | lines_to_json)
+auto_json=$(peer_uris_kind 1 | lines_to_json)
+required_json=$(sed '/^[[:space:]]*#/d;/^[[:space:]]*$/d' "$base/auto-peers/required-peers" 2>/dev/null | lines_to_json)
+next_run=$(num_or_zero "$(cat "$base/auto-peers/next-run" 2>/dev/null)")
+last_run=$(num_or_zero "$(cat "$base/auto-peers/last-run" 2>/dev/null)")
+last_probe=$(num_or_zero "$(cat "$base/auto-peers/last-probe" 2>/dev/null)")
+first_fixed=$(peer_uris_kind 0 | head -n 1)
+
 logs=$(tail -n 8 "$logfile" 2>/dev/null | while IFS= read -r line; do
     printf '"%s",' "$(jesc "$line")"
 done)
@@ -104,9 +144,11 @@ printf '"tun":{"name":"et_home","ipv4":"%s","up":%s},' "$(jesc "$ipv4")" \
     "$([ -n "$ipv4" ] && echo true || echo false)"
 printf '"net":{"iface":"%s","kind":"%s","src":"%s"},' "$(jesc "$dev")" "$kind" "$(jesc "$src")"
 printf '"connectors":{"connected":%s,"total":%s},' "${connected:-0}" "${total:-0}"
-printf '"config":{"name":"%s","peer":"%s","ipv4":"%s","encryption":%s,"exitNode":%s,"acceptDns":%s,"upnpOff":%s,"secretSet":%s},' \
-    "$(jesc "$(toml_str network_name)")" "$(jesc "$(toml_str uri)")" \
+printf '"config":{"name":"%s","peer":"%s","ipv4":"%s","encryption":%s,"exitNode":%s,"acceptDns":%s,"upnpOff":%s,"secretSet":%s,"fixedPeers":%s,"autoPeers":%s},' \
+    "$(jesc "$(toml_str network_name)")" "$(jesc "$first_fixed")" \
     "$(jesc "$(toml_str ipv4)")" "$(toml_bool enable_encryption)" \
     "$(toml_bool enable_exit_node)" "$(toml_bool accept_dns)" \
-    "$(toml_bool disable_upnp)" "$secret_set"
+    "$(toml_bool disable_upnp)" "$secret_set" "$fixed_json" "$auto_json"
+printf '"auto":{"nextRun":%s,"lastRun":%s,"lastProbe":%s,"required":%s},' \
+    "$next_run" "$last_run" "$last_probe" "$required_json"
 printf '"peers":%s,"log":%s}\n' "$peers" "$logs"

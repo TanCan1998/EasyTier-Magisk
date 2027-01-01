@@ -6,9 +6,9 @@ umask 077
 
 MODDIR=${MODDIR:-/data/adb/modules/easytier_minis}
 export MODDIR
-base=/data/adb/easytier-minis
+base=${EASYTIER_BASE:-/data/adb/easytier-minis}
 ctl=$MODDIR/scripts/control.sh
-cli=$MODDIR/bin/easytier-cli
+cli=${EASYTIER_CLI:-$MODDIR/bin/easytier-cli}
 stats=$base/logs/ops.log
 pidfile=$base/netwatch.pid
 interval=${NETWATCH_INTERVAL:-5}
@@ -67,6 +67,20 @@ iface_kind() {
 peer_count() {
     /system/bin/timeout 4 "$cli" -o json peer 2>/dev/null |
         grep -Ec '"cost": "(p2p|relay)' 2>/dev/null || true
+}
+
+# True when a peer listed in auto-peers/required-peers is not visible right now.
+required_missing() {
+    [ -s "$base/auto-peers/required-peers" ] || return 1
+    data=$(/system/bin/timeout 4 "$cli" -o json peer 2>/dev/null | tr -d '\r')
+    [ -n "$data" ] || return 0
+    while IFS= read -r name; do
+        case "$name" in ''|'#'*) continue ;; esac
+        printf '%s\n' "$data" | grep -Fq "\"hostname\": \"$name\"" && continue
+        printf '%s\n' "$data" | grep -Fq "\"ipv4\": \"$name\"" && continue
+        return 0
+    done <"$base/auto-peers/required-peers"
+    return 1
 }
 
 connector_up() {
@@ -172,6 +186,8 @@ run_loop() {
     last=$(net_sig)
     miss=0
     rpc_miss=0
+    req_miss=0
+    last_guard=0
     disabled_ticks=0
     tick=0
     iface=$(printf '%s\n' "$last" | cut -d'|' -f1)
@@ -243,17 +259,33 @@ run_loop() {
                 else
                     [ "${peers:-0}" -gt 0 ] && miss=0
                 fi
+                # Watch the peers listed in auto-peers/required-peers: when one
+                # stays missing, pull the relay re-probe forward (at most once
+                # per retry window) instead of waiting for the hourly slot.
+                if [ -s "$base/auto-peers/required-peers" ]; then
+                    if required_missing; then
+                        req_miss=$((req_miss + 1))
+                        if [ "$req_miss" -ge 6 ] && [ $(( $(date +%s) - last_guard )) -ge "${AUTO_PEERS_RETRY:-600}" ]; then
+                            last_guard=$(date +%s)
+                            req_miss=0
+                            log "required peer missing; scheduling relay re-probe"
+                            printf '%s\n' "$(( $(date +%s) + 5 ))" >"$base/auto-peers/next-run"
+                        fi
+                    else
+                        req_miss=0
+                    fi
+                fi
             fi
 
-            # Periodically refresh the public relay pool (peers.sh records the
-            # next due time; network changes pull it forward).
+            # Periodic relay check: peers.sh decides from relay health whether a
+            # full probe is needed (it records the next due time itself).
             now=$(date +%s)
             next_pr=$(cat "$base/auto-peers/next-run" 2>/dev/null || echo 0)
             case "$next_pr" in ''|*[!0-9]*) next_pr=0 ;; esac
             if [ "$now" -ge "$next_pr" ] && [ ! -e "$base/paused" ] && [ ! -e "$base/netwatch.stop" ]; then
                 printf '%s\n' "$((now + peers_interval))" >"$base/auto-peers/next-run"
-                log "auto peers refresh triggered"
-                /system/bin/setsid /system/bin/sh "$MODDIR/scripts/peers.sh" refresh \
+                log "auto peers check triggered"
+                /system/bin/setsid /system/bin/sh "$MODDIR/scripts/peers.sh" check \
                     </dev/null >/dev/null 2>&1 &
             fi
         fi

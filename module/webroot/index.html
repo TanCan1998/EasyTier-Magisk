@@ -37,6 +37,10 @@
       <span class="v" id="relay">—</span>
     </div>
     <div class="row">
+      <span class="k">自动优选</span>
+      <span class="v" id="autoPeers">—</span>
+    </div>
+    <div class="row">
       <span class="k">网络跟随</span>
       <span class="v" id="watcher">—</span>
     </div>
@@ -79,9 +83,10 @@
       <label>网络名
         <input name="name" id="fName" spellcheck="false" required>
       </label>
-      <label>共享节点
-        <input name="peer" id="fPeer" spellcheck="false" inputmode="url" required>
-        <span class="hint">仅修改第一条；其余节点由公共节点自动优选维护</span>
+      <label>固定节点
+        <textarea name="peer" id="fPeer" spellcheck="false" inputmode="url" rows="2"
+                  placeholder="tcp://host:11010（每行一个，可留空）"></textarea>
+        <span class="hint">手动固定，永不被自动优选覆盖；多个可换行或逗号分隔</span>
       </label>
       <label>本机虚拟 IPv4
         <input name="ipv4" id="fIpv4" spellcheck="false" inputmode="decimal" required>

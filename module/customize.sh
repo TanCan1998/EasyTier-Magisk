@@ -42,6 +42,14 @@ if [ ! -f "$STATE/config.toml" ]; then
     ui_print "- 未找到现有配置，写入待配置模板（默认停用）"
     cp "$MODDIR/config.toml.sample" "$STATE/config.toml"
     touch "$STATE/disabled"
+else
+    # 旧版配置没有自动优选标记块：升级时先迁移，把现有节点划为固定节点，
+    # 避免首次自动优选抹掉手填的中继。
+    if [ -f "$MODDIR/scripts/peers.sh" ] && ! grep -q '^# >>> auto-peers >>>' "$STATE/config.toml" 2>/dev/null; then
+        ui_print "- 迁移配置：拆分固定节点与自动优选节点"
+        MODDIR="$MODDIR" EASYTIER_BASE="$STATE" /system/bin/sh "$MODDIR/scripts/peers.sh" migrate >/dev/null 2>&1 ||
+            ui_print "- 配置迁移未完成，将在首次刷新时重试"
+    fi
 fi
 chmod 600 "$STATE/config.toml"
 

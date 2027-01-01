@@ -5,9 +5,9 @@ umask 077
 
 MODDIR=${MODDIR:-/data/adb/modules/easytier_minis}
 export MODDIR
-base=/data/adb/easytier-minis
+base=${EASYTIER_BASE:-/data/adb/easytier-minis}
 config=$base/config.toml
-core=$MODDIR/bin/easytier-core
+core=${EASYTIER_CORE:-$MODDIR/bin/easytier-core}
 logfile=$base/logs/ops.log
 
 fail() {
@@ -17,9 +17,30 @@ fail() {
 
 [ -f "$config" ] || fail "配置文件不存在"
 
+# Older configs keep every peer in one flat list; split fixed peers from the
+# automatic block before editing so a save cannot wipe auto-selected relays.
+if [ -f "$MODDIR/scripts/peers.sh" ]; then
+    /system/bin/sh "$MODDIR/scripts/peers.sh" migrate >/dev/null 2>&1 || true
+fi
+
 tmp=$(mktemp "$base/.config.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 cp "$config" "$tmp"
+
+# Fixed peer URLs (outside the managed auto-peers block) of a given file.
+fixed_uris_of() {
+    awk '
+        /^[[:space:]]*# >>> auto-peers >>>/ { auto = 1; next }
+        /^[[:space:]]*# <<< auto-peers <<</ { auto = 0; next }
+        auto { next }
+        /^[[:space:]]*uri[[:space:]]*=[[:space:]]*"/ {
+            line = $0
+            sub(/^[^"]*"/, "", line)
+            sub(/".*$/, "", line)
+            if (line != "") print line
+        }
+    ' "$1" 2>/dev/null
+}
 
 set_value() {
     sed -i "s|^[[:space:]]*$1[[:space:]]*=.*|$1 = $2|" "$tmp"
@@ -37,27 +58,56 @@ for arg in "$@"; do
             set_value network_name "\"$val\""
             changed="$changed name" ;;
         peer)
-            printf '%s' "$val" | grep -Eq '^(tcp|udp|ws|wss|wg)://[A-Za-z0-9._:-]+:[0-9]{1,5}$' ||
-                fail "共享节点格式应为 tcp://host:port"
-            # Only edit the first peer; auto-peers keeps a list of [[peer]] blocks.
-            current_uri=$(sed -n 's/^[[:space:]]*uri[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$tmp" | head -n 1)
-            if [ "$val" != "$current_uri" ]; then
-                awk -v v="$val" '
-                    BEGIN { done = 0 }
-                    {
-                        if (!done && $0 ~ /^[[:space:]]*uri[[:space:]]*=/) {
-                            sub(/=.*/, "= \"" v "\"")
-                            done = 1
+            # Fixed peers: comma or whitespace separated, may be empty when the
+            # auto-selected relays are enough. They live outside the managed
+            # block and are never rewritten by peers.sh.
+            raw=$(printf '%s' "$val" | tr ',	 ' '\n\n\n')
+            list_file=$base/.fixedlist.$$
+            : >"$list_file"
+            for one in $raw; do
+                if ! printf '%s' "$one" | grep -Eq '^(tcp|udp|ws|wss|wg)://[A-Za-z0-9._:-]+:[0-9]{1,5}$'; then
+                    rm -f "$list_file"
+                    fail "固定节点格式应为 tcp://host:port，多个用逗号分隔"
+                fi
+                grep -Fxq "$one" "$list_file" || printf '%s\n' "$one" >>"$list_file"
+            done
+            cur_file=$base/.fixedcur.$$
+            fixed_uris_of "$tmp" >"$cur_file"
+            if ! cmp -s "$cur_file" "$list_file"; then
+                awk -v fl="$list_file" '
+                    BEGIN {
+                        while ((getline u < fl) > 0) {
+                            if (u == "") continue
+                            add = add "[[peer]]\nuri = \"" u "\"\n\n"
                         }
-                        print
+                        close(fl)
+                        inserted = 0
+                        skip = 0
                     }
+                    /^[[:space:]]*# >>> auto-peers >>>/ {
+                        skip = 0
+                        in_auto = 1
+                        if (!inserted) { printf "%s", add; inserted = 1 }
+                        print
+                        next
+                    }
+                    in_auto {
+                        print
+                        if (/^[[:space:]]*# <<< auto-peers <<</) in_auto = 0
+                        next
+                    }
+                    /^[[:space:]]*\[\[peer\]\][[:space:]]*$/ { skip = 1; next }
+                    skip && /^[[:space:]]*\[/ { skip = 0 }
+                    skip { next }
+                    !inserted && /^[[:space:]]*\[flags\]/ { printf "%s", add; inserted = 1 }
+                    { print }
+                    END { if (!inserted) printf "\n%s", add }
                 ' "$tmp" >"$tmp.peer" && mv "$tmp.peer" "$tmp"
-                rm -f "$tmp.peer"
                 changed="$changed peer"
-            fi ;;
+            fi
+            rm -f "$cur_file" "$list_file" ;;
         ipv4)
-            printf '%s' "$val" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$' ||
-                fail "虚拟 IPv4 需为地址/掩码"
+            printf '%s' "$val" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}\/([0-9]|[12][0-9]|3[0-2])$' || fail "虚拟 IPv4 需为地址/掩码"
             printf '%s' "$val" | awk -F'[./]' '{for(i=1;i<=4;i++) if ($i>255) exit 1}' || fail "IPv4 段超出范围"
             set_value ipv4 "\"$val\""
             changed="$changed ipv4" ;;

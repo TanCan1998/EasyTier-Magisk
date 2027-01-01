@@ -1,4 +1,5 @@
-# EasyTier 首次安装模板：请在 WebUI 填入网络名、密钥和共享节点后保存。
+# EasyTier 首次安装模板：请在 WebUI 填入网络名、密钥和固定节点后保存。
+# 固定节点写在 # >>> auto-peers >>> 标记块上方，自动优选只维护标记块内部。
 hostname = "android-home"
 instance_name = "android-home"
 ipv4 = "10.173.243.2/24"
@@ -16,6 +17,9 @@ network_secret = ""
 
 [[peer]]
 uri = "tcp://127.0.0.1:11010"
+
+# >>> auto-peers >>>
+# <<< auto-peers <<<
 
 [flags]
 dev_name = "et_home"

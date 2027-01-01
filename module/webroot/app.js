@@ -153,7 +153,8 @@
   function renderConfig(config) {
     if (!configFilled && config) {
       $('fName').value = config.name || '';
-      $('fPeer').value = config.peer || '';
+      var fixed = config.fixedPeers || (config.peer ? [config.peer] : []);
+      $('fPeer').value = fixed.join('\n');
       $('fIpv4').value = config.ipv4 || '';
       $('fEncryption').checked = !!config.encryption;
       $('fExitNode').checked = !!config.exitNode;
@@ -163,6 +164,28 @@
       $('configHint').textContent = '网络 ' + (config.name || '—');
       configFilled = true;
     }
+  }
+
+  function fmtClock(epoch) {
+    try {
+      var d = new Date(epoch * 1000);
+      return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    } catch (error) {
+      return '';
+    }
+  }
+
+  function renderAuto(data) {
+    var cfg = data.config || {};
+    var auto = cfg.autoPeers || [];
+    var info = data.auto || {};
+    var parts = [auto.length ? auto.length + ' 个节点' : '无自动节点'];
+    if (info.nextRun) parts.push(fmtClock(info.nextRun) + ' 校验');
+    text('autoPeers', parts.join(' · '));
+    var detail = auto.join('\n');
+    var required = info.required || [];
+    if (required.length) detail += '\n必保对端: ' + required.join(', ');
+    $('autoPeers').title = detail;
   }
 
   function render(data) {
@@ -180,6 +203,7 @@
     $('autostart').checked = !!data.enabled;
     $('log').textContent = (data.log || []).join('\n') || '暂无日志';
     renderPeers(data.peers);
+    renderAuto(data);
     renderConfig(data.config);
 
     var running = data.state === 'running';
@@ -244,9 +268,10 @@
   }
 
   function collectForm() {
+    var fixed = $('fPeer').value.split(/[\s,]+/).filter(Boolean).join(',');
     var args = [
       'name=' + $('fName').value.trim(),
-      'peer=' + $('fPeer').value.trim(),
+      'peer=' + fixed,
       'ipv4=' + $('fIpv4').value.trim(),
       'encryption=' + ($('fEncryption').checked ? 'true' : 'false'),
       'exitNode=' + ($('fExitNode').checked ? 'true' : 'false'),

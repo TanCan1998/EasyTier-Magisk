@@ -5,15 +5,17 @@ umask 077
 
 MODDIR=${MODDIR:-/data/adb/modules/easytier_minis}
 export MODDIR
-base=/data/adb/easytier-minis
-core=$MODDIR/bin/easytier-core
-cli=$MODDIR/bin/easytier-cli
+base=${EASYTIER_BASE:-/data/adb/easytier-minis}
+core=${EASYTIER_CORE:-$MODDIR/bin/easytier-core}
+cli=${EASYTIER_CLI:-$MODDIR/bin/easytier-cli}
 config=$base/config.toml
 iface=et_home
 cidr=10.173.243.0/24
 priority=8999
 logfile=$base/logs/ops.log
 lockfile=$base/control.lock
+gracefile=$base/connector-grace
+grace_sec=${AUTO_PEERS_CONNECTOR_GRACE:-300}
 
 mkdir -p "$base/logs"
 chmod 700 "$base" "$base/logs" 2>/dev/null || true
@@ -105,7 +107,11 @@ connect_relay() {
     [ -n "$targets" ] || return 1
 
     # Drop runtime connectors that no longer match any configured peer, while
-    # keeping every configured URL and its resolved-IP connector.
+    # keeping every configured URL and its resolved-IP connector. A connector
+    # that just left the list is only removed after a grace period so a P2P
+    # session that still uses the old relay is not cut immediately.
+    now=$(date +%s)
+    : >"$gracefile.tmp"
     connector_state | sed -n 's/.*"url": "\([^"]*\)".*/\1/p' | while IFS= read -r url; do
         [ -n "$url" ] || continue
         keep=0
@@ -120,10 +126,20 @@ connect_relay() {
         [ "$keep" -eq 1 ] && continue
         case "$url" in
             *://*)
-                "$cli" connector remove "$url" >/dev/null 2>&1 && log "connector removed: $url"
+                first=$(awk -F'\t' -v u="$url" '$2 == u { print $1; exit }' "$gracefile" 2>/dev/null)
+                case "$first" in ''|*[!0-9]*) first= ;; esac
+                if [ -z "$first" ]; then
+                    printf '%s\t%s\n' "$now" "$url" >>"$gracefile.tmp"
+                    log "connector kept for grace: $url"
+                elif [ $((now - first)) -ge "$grace_sec" ]; then
+                    "$cli" connector remove "$url" >/dev/null 2>&1 && log "connector removed: $url"
+                else
+                    printf '%s\t%s\n' "$first" "$url" >>"$gracefile.tmp"
+                fi
                 ;;
         esac
     done
+    mv "$gracefile.tmp" "$gracefile" 2>/dev/null || rm -f "$gracefile.tmp"
 
     rc=0
     for target in $targets; do

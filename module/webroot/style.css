@@ -201,7 +201,7 @@ label {
   margin: 12px 0 0;
 }
 label:first-child { margin-top: 0; }
-input[type=text], input[type=password], input:not([type]) {
+input[type=text], input[type=password], input:not([type]), textarea {
   width: 100%;
   margin-top: 6px;
   padding: 11px 12px;
@@ -212,6 +212,8 @@ input[type=text], input[type=password], input:not([type]) {
   font: inherit;
   font-size: 14px;
 }
+textarea { min-height: 58px; resize: vertical; line-height: 1.45; }
+textarea:focus { outline: 2px solid var(--blue); outline-offset: 1px; border-color: transparent; }
 input:focus { outline: 2px solid var(--blue); outline-offset: 1px; border-color: transparent; }
 
 .toggles {

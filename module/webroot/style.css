@@ -140,6 +140,46 @@ details.card > form, details.card > .log { padding: 14px 16px; }
 }
 .btn:active { transform: scale(.98); }
 .btn:disabled { opacity: .45; cursor: default; }
+.btn.loading { pointer-events: none; opacity: .8; }
+.btn.loading::before, .pill[data-state="loading"]::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: et-spin .7s linear infinite;
+  opacity: .85;
+}
+@keyframes et-spin { to { transform: rotate(360deg); } }
+
+/* Thin indeterminate bar for reads, saves and restarts. */
+.progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 50;
+  overflow: hidden;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--blue) 18%, transparent);
+}
+.progress::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, var(--blue), transparent);
+  animation: et-progress 1.05s ease-in-out infinite;
+}
+@keyframes et-progress {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(320%); }
+}
 .btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
 .btn.primary:disabled { background: var(--card-2); color: var(--muted); opacity: 1; }
 .btn.ghost { background: transparent; }
@@ -172,6 +212,19 @@ details.card > form, details.card > .log { padding: 14px 16px; }
 .switch input:checked + .track { background: var(--accent); }
 .switch input:checked + .track .knob { transform: translateX(18px); }
 .switch input:focus-visible + .track { outline: 2px solid var(--blue); outline-offset: 2px; }
+.switch.loading .track { opacity: .65; pointer-events: none; }
+.switch.loading .track::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 16px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: et-spin .7s linear infinite;
+}
 
 .peers { list-style: none; margin: 0; padding: 6px 0 10px; }
 .peers li {

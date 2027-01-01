@@ -62,3 +62,4 @@ chmod 644 "$MODDIR/webroot/"*
 
 ui_print "- 配置：$STATE/config.toml（root:root 0600）"
 ui_print "- 完成后可在 WebUI 中启动、查看状态和修改配置"
+ui_print "- 升级无需重启手机：守护检测到模块文件变化后会自动重载并重启核心"

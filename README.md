@@ -13,7 +13,7 @@
   <a href="https://github.com/TanCan1998/EasyTier-Magisk/releases"><img alt="downloads" src="https://img.shields.io/github/downloads/TanCan1998/EasyTier-Magisk/total?style=flat-square&logo=github&label=downloads&cacheSeconds=600"></a>
   <a href="https://github.com/TanCan1998/EasyTier-Magisk/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/TanCan1998/EasyTier-Magisk?style=flat-square&logo=github&label=stars&cacheSeconds=600"></a>
   <a href="https://github.com/TanCan1998/EasyTier-Magisk/commits"><img alt="last commit" src="https://img.shields.io/github/last-commit/TanCan1998/EasyTier-Magisk?style=flat-square&logo=github&label=last%20commit&cacheSeconds=600"></a>
-  <a href="LICENSE"><img alt="license" src="https://img.shields.io/github/license/TanCan1998/EasyTier-Magisk?style=flat-square&logo=opensourceinitiative&label=license"></a>
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square&logo=opensourceinitiative"></a>
 </p>
 
 <p align="center">
@@ -63,9 +63,9 @@ Android 上让 EasyTier 工作通常只有两条路：用官方 App 走 `VpnServ
 
 ### 在模块市场安装
 
-仓库发布后可通过 **KernelSU / SukiSU 模块市场** 搜索 `EasyTier` 一键安装：
+模块已提交至 **KernelSU / SukiSU 模块市场**，正在等待审核。审核通过前，请通过上方 Release 安装。
 
-[![KernelSU Modules](https://img.shields.io/badge/KernelSU%20Modules-EasyTier-2dd4bf?style=flat-square)](https://modules.kernelsu.org/en/modules/easytier_minis/)
+[![KernelSU Modules](https://img.shields.io/badge/KernelSU%20Modules-pending%20review-d97706?style=flat-square)](https://modules.kernelsu.org/en/)
 
 ## 使用
 
